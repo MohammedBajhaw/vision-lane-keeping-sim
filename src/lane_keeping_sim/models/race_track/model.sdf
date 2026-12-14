@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="race_track">
+    <static>true</static>
+    <link name="link">
+      <visual name="road">
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <mesh><uri>model://race_track/meshes/track.obj</uri></mesh>
+        </geometry>
+      </visual>
+    </link>
+  </model>
+</sdf>

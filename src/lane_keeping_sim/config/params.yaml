@@ -1,0 +1,53 @@
+# Parameters for the vision lane keeping stack.
+# Camera extrinsics must match models/lane_car/model.sdf.
+
+lane_detector:
+  ros__parameters:
+    use_sim_time: true
+    camera.x: 4.15            # camera position ahead of the rear axle [m]
+    camera.height: 1.35       # camera height above the road [m]
+    camera.pitch: 0.20        # downward pitch [rad]
+    camera.hfov: 1.3962634    # horizontal field of view [rad]
+    camera.width: 640
+    camera.height_px: 480
+    bev.x_min: 6.5            # bird's-eye grid, metres ahead of the rear axle
+    bev.x_max: 30.0
+    bev.y_half: 6.0           # +/- lateral extent [m]
+    bev.resolution: 0.05      # metres per pixel
+    lane_width: 4.0
+    white_tophat: 22          # min local brightness jump for white paint
+    white_min_light: 95
+    yellow_min_sat: 80
+    smoothing: 0.45           # weight of each new measurement (EMA)
+    hold_frames: 15           # coast on the last fit for this many frames
+    publish_debug: true
+
+lane_controller:
+  ros__parameters:
+    use_sim_time: true
+    wheelbase: 3.365
+    max_speed: 9.0            # m/s (32 km/h)
+    min_speed: 2.5
+    max_lateral_accel: 2.2    # m/s^2, sets cornering speed
+    max_accel: 1.5
+    max_decel: 4.0
+    lookahead_time: 1.1       # pure pursuit look-ahead = time * speed, clamped
+    lookahead_min: 8.0
+    lookahead_max: 18.0
+    max_steer: 0.6
+    max_steer_rate: 0.9       # rad/s
+    steer_filter: 0.35
+    lane_timeout: 1.0         # s without a usable lane before braking
+    min_confidence: 0.15
+    rate: 30.0
+
+lane_evaluator:
+  ros__parameters:
+    use_sim_time: true
+    departure_threshold: 0.75 # |CTE| at which a tyre touches the lane line [m]
+
+lane_hud:
+  ros__parameters:
+    use_sim_time: false
+    rate: 15.0
+    departure_threshold: 0.75

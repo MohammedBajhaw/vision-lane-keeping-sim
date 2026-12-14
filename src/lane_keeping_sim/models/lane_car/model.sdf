@@ -1,0 +1,212 @@
+<?xml version="1.0"?>
+<!--
+  lane_car: Ackermann-steered SUV with a forward lane camera.
+
+  Frame convention: the model origin (base_link) is the centre of the rear
+  axle on the ground plane, x forward, y left, z up. This is the reference
+  point the pure-pursuit controller expects.
+
+  Geometry: wheelbase 3.365 m, track 1.93 m, wheel radius 0.455 m.
+  Camera: x = 4.15 m, z = 1.35 m, pitched down 0.20 rad, 640x480, HFOV 80 deg.
+  Keep these numbers in sync with config/params.yaml.
+-->
+<sdf version="1.6">
+  <model name="lane_car">
+    <link name="base_link">
+      <inertial>
+        <pose>1.6 0 0.75 0 0 0</pose>
+        <mass>1500</mass>
+        <inertia>
+          <ixx>1000</ixx><iyy>3400</iyy><izz>3850</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <collision name="body">
+        <pose>1.6 0 1.05 0 0 0</pose>
+        <geometry><box><size>4.9 2.3 1.4</size></box></geometry>
+      </collision>
+      <visual name="body">
+        <pose>1.545 -0.035 0 0 0 -1.5707963</pose>
+        <geometry>
+          <mesh>
+            <uri>model://suv/meshes/suv.obj</uri>
+            <scale>0.06 0.06 0.06</scale>
+            <submesh><name>SUV</name><center>false</center></submesh>
+          </mesh>
+        </geometry>
+      </visual>
+      <visual name="rear_wheels">
+        <pose>1.545 -0.035 0 0 0 -1.5707963</pose>
+        <geometry>
+          <mesh>
+            <uri>model://suv/meshes/suv.obj</uri>
+            <scale>0.06 0.06 0.06</scale>
+            <submesh><name>Wheel_Rear</name><center>false</center></submesh>
+          </mesh>
+        </geometry>
+      </visual>
+      <!-- Sensor mast on the front bumper -->
+      <visual name="camera_mast">
+        <pose>4.12 0 1.05 0 0 0</pose>
+        <geometry><cylinder><radius>0.025</radius><length>0.5</length></cylinder></geometry>
+        <material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/DarkGrey</name></script></material>
+      </visual>
+      <!-- Lane camera, rigidly mounted on the body -->
+      <visual name="camera_housing">
+        <pose>4.15 0 1.35 0 0.20 0</pose>
+        <geometry><box><size>0.10 0.22 0.09</size></box></geometry>
+        <material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Black</name></script></material>
+      </visual>
+      <visual name="camera_lens">
+        <pose>4.205 0 1.339 0 1.7707963 0</pose>
+        <geometry><cylinder><radius>0.03</radius><length>0.02</length></cylinder></geometry>
+        <material><script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/BlueGlow</name></script></material>
+      </visual>
+      <sensor name="front_camera" type="camera">
+        <pose>4.15 0 1.35 0 0.20 0</pose>
+        <always_on>true</always_on>
+        <update_rate>30</update_rate>
+        <visualize>false</visualize>
+        <camera name="front">
+          <horizontal_fov>1.3962634</horizontal_fov>
+          <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+          <clip><near>0.1</near><far>200</far></clip>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.006</stddev></noise>
+        </camera>
+        <plugin name="front_camera_driver" filename="libgazebo_ros_camera.so">
+          <camera_name>front_camera</camera_name>
+          <frame_name>camera_optical_frame</frame_name>
+        </plugin>
+      </sensor>
+    </link>
+
+
+    <!-- Front wheels: universal joint = steer (z) + spin (y) -->
+    <link name="front_left_wheel">
+      <pose>3.365 0.965 0.455 0 0 0</pose>
+      <inertial><mass>20</mass><inertia><ixx>1.1</ixx><iyy>2.0</iyy><izz>1.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+      <collision name="collision">
+        <geometry><sphere><radius>0.455</radius></sphere></geometry>
+        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          <contact><ode><min_depth>0.001</min_depth><kp>1e9</kp></ode></contact></surface>
+      </collision>
+      <visual name="visual">
+        <pose>0 0 0 0 0 -1.5707963</pose>
+        <geometry>
+          <mesh>
+            <uri>model://suv/meshes/suv.obj</uri>
+            <scale>0.06 0.06 0.06</scale>
+            <submesh><name>Wheel_Front_Left</name><center>true</center></submesh>
+          </mesh>
+        </geometry>
+      </visual>
+    </link>
+    <link name="front_right_wheel">
+      <pose>3.365 -0.965 0.455 0 0 0</pose>
+      <inertial><mass>20</mass><inertia><ixx>1.1</ixx><iyy>2.0</iyy><izz>1.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+      <collision name="collision">
+        <geometry><sphere><radius>0.455</radius></sphere></geometry>
+        <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction>
+          <contact><ode><min_depth>0.001</min_depth><kp>1e9</kp></ode></contact></surface>
+      </collision>
+      <visual name="visual">
+        <pose>0 0 0 0 0 -1.5707963</pose>
+        <geometry>
+          <mesh>
+            <uri>model://suv/meshes/suv.obj</uri>
+            <scale>0.06 0.06 0.06</scale>
+            <submesh><name>Wheel_Front_Right</name><center>true</center></submesh>
+          </mesh>
+        </geometry>
+      </visual>
+    </link>
+    <link name="rear_left_wheel">
+      <pose>0 0.965 0.455 0 0 0</pose>
+      <inertial><mass>20</mass><inertia><ixx>1.1</ixx><iyy>2.0</iyy><izz>1.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+      <collision name="collision">
+        <geometry><sphere><radius>0.455</radius></sphere></geometry>
+        <surface><friction><ode><mu>1.1</mu><mu2>1.1</mu2></ode></friction>
+          <contact><ode><min_depth>0.001</min_depth><kp>1e9</kp></ode></contact></surface>
+      </collision>
+    </link>
+    <link name="rear_right_wheel">
+      <pose>0 -0.965 0.455 0 0 0</pose>
+      <inertial><mass>20</mass><inertia><ixx>1.1</ixx><iyy>2.0</iyy><izz>1.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+      <collision name="collision">
+        <geometry><sphere><radius>0.455</radius></sphere></geometry>
+        <surface><friction><ode><mu>1.1</mu><mu2>1.1</mu2></ode></friction>
+          <contact><ode><min_depth>0.001</min_depth><kp>1e9</kp></ode></contact></surface>
+      </collision>
+    </link>
+
+    <!-- Hidden steering wheel: the ackermann plugin drives it for realism -->
+    <link name="steering_wheel">
+      <pose>2.2 0.4 1.0 0 0 0</pose>
+      <inertial><mass>1</mass><inertia><ixx>0.1</ixx><iyy>0.1</iyy><izz>0.1</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+    </link>
+
+    <joint name="front_left_joint" type="universal">
+      <parent>base_link</parent>
+      <child>front_left_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-0.75</lower><upper>0.75</upper></limit></axis>
+      <axis2><xyz>0 1 0</xyz><dynamics><friction>2.0</friction></dynamics></axis2>
+    </joint>
+    <joint name="front_right_joint" type="universal">
+      <parent>base_link</parent>
+      <child>front_right_wheel</child>
+      <axis><xyz>0 0 1</xyz><limit><lower>-0.75</lower><upper>0.75</upper></limit></axis>
+      <axis2><xyz>0 1 0</xyz><dynamics><friction>2.0</friction></dynamics></axis2>
+    </joint>
+    <joint name="rear_left_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rear_left_wheel</child>
+      <axis><xyz>0 1 0</xyz><dynamics><friction>2.0</friction></dynamics></axis>
+    </joint>
+    <joint name="rear_right_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>rear_right_wheel</child>
+      <axis><xyz>0 1 0</xyz><dynamics><friction>2.0</friction></dynamics></axis>
+    </joint>
+    <joint name="steering_joint" type="revolute">
+      <parent>base_link</parent>
+      <child>steering_wheel</child>
+      <axis><xyz>1 0 0</xyz><limit><lower>-7.85</lower><upper>7.85</upper></limit><dynamics><damping>1.0</damping></dynamics></axis>
+    </joint>
+
+    <plugin name="ackermann_drive" filename="libgazebo_ros_ackermann_drive.so">
+      <update_rate>100.0</update_rate>
+      <front_left_joint>front_left_joint</front_left_joint>
+      <front_right_joint>front_right_joint</front_right_joint>
+      <rear_left_joint>rear_left_joint</rear_left_joint>
+      <rear_right_joint>rear_right_joint</rear_right_joint>
+      <left_steering_joint>front_left_joint</left_steering_joint>
+      <right_steering_joint>front_right_joint</right_steering_joint>
+      <steering_wheel_joint>steering_joint</steering_wheel_joint>
+      <!-- cmd_vel.angular.z is the requested road-wheel steer angle (rad) -->
+      <max_steer>0.6</max_steer>
+      <max_steering_angle>7.85</max_steering_angle>
+      <max_speed>20</max_speed>
+      <left_steering_pid_gain>1500 0 1</left_steering_pid_gain>
+      <left_steering_i_range>0 0</left_steering_i_range>
+      <right_steering_pid_gain>1500 0 1</right_steering_pid_gain>
+      <right_steering_i_range>0 0</right_steering_i_range>
+      <linear_velocity_pid_gain>1200 20 1</linear_velocity_pid_gain>
+      <linear_velocity_i_range>-500 500</linear_velocity_i_range>
+      <publish_odom>true</publish_odom>
+      <publish_odom_tf>true</publish_odom_tf>
+      <publish_wheel_tf>false</publish_wheel_tf>
+      <publish_distance>true</publish_distance>
+      <publish_steerangle>true</publish_steerangle>
+      <odometry_frame>odom</odometry_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+    </plugin>
+
+    <!-- Ground truth pose for evaluation only; the driving stack never reads it -->
+    <plugin name="ground_truth" filename="libgazebo_ros_p3d.so">
+      <ros><remapping>odom:=ground_truth/odom</remapping></ros>
+      <body_name>base_link</body_name>
+      <frame_name>world</frame_name>
+      <update_rate>50</update_rate>
+    </plugin>
+  </model>
+</sdf>

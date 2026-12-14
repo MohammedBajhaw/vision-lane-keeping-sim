@@ -1,0 +1,84 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 10
+      Plane Cell Count: 20
+      Color: 160; 160; 164
+      Alpha: 0.3
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Marker Scale: 3
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: Track lane centre (ground truth)
+      Enabled: true
+      Color: 57; 135; 229
+      Line Style: Lines
+      Topic:
+        Value: /track/lane_center
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+      Value: true
+    - Class: rviz_default_plugins/Path
+      Name: Detected lane centre
+      Enabled: true
+      Color: 217; 89; 38
+      Line Style: Billboards
+      Line Width: 0.15
+      Topic:
+        Value: /lane/center_path
+      Value: true
+    - Class: rviz_default_plugins/PointStamped
+      Name: Look-ahead target
+      Enabled: true
+      Color: 242; 179; 0
+      Radius: 0.4
+      Topic:
+        Value: /controller/target
+      Value: true
+    - Class: rviz_default_plugins/Odometry
+      Name: Odometry
+      Enabled: true
+      Keep: 200
+      Shape:
+        Value: Arrow
+      Covariance:
+        Value: false
+      Topic:
+        Value: /odom
+      Value: true
+    - Class: rviz_default_plugins/Image
+      Name: Dashboard
+      Enabled: true
+      Topic:
+        Value: /hud/image
+      Value: true
+  Global Options:
+    Fixed Frame: odom
+    Background Color: 22; 29; 37
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/ThirdPersonFollower
+      Target Frame: base_link
+      Distance: 45
+      Pitch: 0.9
+      Yaw: 3.14
+      Focal Point:
+        X: 10
+        Y: 0
+        Z: 0
+Window Geometry:
+  Width: 1400
+  Height: 900
