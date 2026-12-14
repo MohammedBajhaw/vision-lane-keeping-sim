@@ -1,29 +1,86 @@
 # Vision-Based Lane Keeping Simulation
 
-A camera-only lane-keeping car built with **ROS 2 Humble, Gazebo Classic 11, and OpenCV**. An Ackermann-steered SUV follows a roughly 400 m closed track with S-bends. The driving stack receives the front camera image, estimates the lane, and commands steering and speed with Pure Pursuit. Ground-truth odometry is used only by an independent evaluator, never by the driving controller.
+A camera-guided car that follows lane markings on a closed track in **ROS 2 Humble** and **Gazebo Classic 11**. The simulation uses an Ackermann-steered SUV, OpenCV-based lane perception, a Pure Pursuit controller, and a separate evaluator that measures driving accuracy. The controller never receives ground-truth position.
 
-![Camera view, detected lane, and live driving dashboard](demo/dashboard.jpg)
+![Animated preview of the car following a curve with lane detection and dashboard](demo/preview.gif)
 
-[Watch a recorded lap](demo/run.mp4) · [View the track](demo/track.jpg) · [اقرأ الشرح بالعربية](#الشرح-بالعربية)
+**[Watch the full 52-second recorded run](demo/run.mp4)**
 
-## Results
+| Driving dashboard | Track layout |
+| :---: | :---: |
+| ![Front camera, bird's-eye lane view, live speed and error plot](demo/dashboard.jpg) | ![Top-down map of the closed track](demo/track.jpg) |
 
-Measured over two consecutive laps with the default settings: **0.06 m RMS lateral error**, **0.22 m maximum error**, **zero lane departures**, and **49 s per lap**. These figures are from the original Ubuntu/Gazebo run; they are not predictions for another simulator.
+## What the project demonstrates
 
-## How it works
+- **Camera-only lane following:** a 640 × 480 front camera at 30 Hz is the driving stack's road sensor.
+- **Classical computer vision:** inverse perspective mapping (IPM), HLS color segmentation, a top-hat filter for white paint, and sliding-window line searches.
+- **Stable lane estimation:** a shared-curvature model for both lane boundaries, plausibility checks, temporal smoothing, confidence scoring, and a single-line fallback.
+- **Lane memory:** recent centerline points are stored in the odometry frame to estimate the road position under the car, beyond the camera's nearest visible point.
+- **Pure Pursuit steering:** speed-dependent look-ahead, cornering speed limits, steering rate limits, and controlled braking when the lane estimate is lost.
+- **Independent evaluation:** ground-truth odometry is isolated in the evaluator, which publishes metrics and writes a CSV log for each run.
 
-1. The 640 × 480 front camera supplies images at 30 Hz.
-2. Inverse perspective mapping produces a metric bird's-eye view.
-3. HLS thresholds and a top-hat filter find the yellow and white lane markings.
-4. Sliding windows and a shared-curvature fit estimate both lane boundaries.
-5. Temporal filtering and lane memory provide a stable centerline.
-6. Pure Pursuit commands steering and a curvature-limited speed. The car stops if the lane is lost for more than one second.
+The track is approximately 400 m long and includes S-bends. The project-specific track mesh, texture, world, centerline, vehicle definition, and configuration are included in this repository.
 
-The main ROS packages are `lane_keeping_sim` and `lane_keeping_interfaces`. The simulation world and vehicle are in `src/lane_keeping_sim/worlds` and `src/lane_keeping_sim/models`.
+## Measured results
 
-## Run on Ubuntu
+These values come from the original two-lap Ubuntu/Gazebo experiment at the default settings. They describe that recorded experiment, not a guarantee for a different machine, track, or future Windows simulator.
 
-This version targets **Ubuntu 22.04, ROS 2 Humble, and Gazebo Classic 11**. Install ROS 2 Humble and the `gazebo_ros_pkgs` integration, plus `colcon`, OpenCV, NumPy, RViz 2 and `rqt_image_view`. The ROS package manifests list the runtime dependencies.
+| Metric | Result |
+| --- | ---: |
+| RMS cross-track error | 0.06 m |
+| Maximum cross-track error | 0.22 m |
+| Lane departures | 0 |
+| Average lap time | 49 s |
+| Average speed | 30 km/h |
+| RMS lane-vision error at 10 m ahead | 0.066 m |
+| RMS estimated vehicle offset error | 0.09 m |
+| Image-processing time | 3–5 ms per frame |
+
+The `lane_evaluator` node uses `/ground_truth/odom` and the track centerline only for scoring. The detector and controller use the camera and simulated wheel odometry. The 52-second video above is a separate recorded run of the same Ubuntu project.
+
+## System design
+
+```text
+Gazebo Classic 11
+  ├── front camera ── /front_camera/image_raw ──> lane_detector
+  │                                           ├── /lane/state ───────> lane_controller
+  │                                           ├── /lane/center_path
+  │                                           └── /lane/overlay, /lane/birdseye
+  ├── wheel odometry ── /odom ────────────────> detector + controller
+  └── ground truth ──── /ground_truth/odom ───> lane_evaluator only
+
+lane_controller ── /cmd_vel (speed + steering angle) ──> Ackermann plugin
+lane_evaluator ── /eval/* + per-run CSV log
+lane_hud <──── lane images, state, command, odometry, and evaluation
+```
+
+`/cmd_vel` is a `geometry_msgs/Twist` message interpreted by the Gazebo Ackermann plugin: `linear.x` is target speed in m/s and `angular.z` is the road-wheel steering angle in radians.
+
+### Perception pipeline
+
+1. **Project to road coordinates.** A calibrated camera model and flat-ground assumption map the perspective image into a metric bird's-eye grid, 6.5–30 m ahead at 0.05 m per pixel.
+2. **Find lane paint.** HLS hue and saturation identify yellow markings. A horizontal top-hat filter on lightness isolates the white line while reducing the effect of shadows.
+3. **Track each boundary.** Sliding windows begin from the previous fit, or from a column histogram when tracking is lost. They gather pixels through solid and dashed markings.
+4. **Fit one consistent lane.** Both boundaries share curvature and heading: `y = a*x² + b*x + c_left/right`. This helps a short yellow dash and a longer white line define the lane together.
+5. **Reject unstable fits.** Width and jump checks, single-line fallback, smoothing, and a confidence estimate prevent abrupt changes in the centerline.
+6. **Estimate offset at the car.** Because the nearest visible road is about 6.5 m ahead, near-field center points are remembered in the odometry frame and later used as the car reaches them.
+
+The core image algorithm lives in [`lane_pipeline.py`](src/lane_keeping_sim/lane_keeping_sim/lane_pipeline.py) and can be exercised independently of ROS. The ROS wrapper is [`lane_detector.py`](src/lane_keeping_sim/lane_keeping_sim/lane_detector.py).
+
+### Control and safety behavior
+
+[`controller.py`](src/lane_keeping_sim/lane_keeping_sim/controller.py) chooses a look-ahead point on the estimated centerline. Look-ahead grows with vehicle speed and is clamped to 8–18 m. Pure Pursuit turns that point into a steering angle using the 3.365 m wheelbase. The requested speed is limited by lane curvature, a 2.2 m/s² lateral-acceleration limit, and detection confidence. Acceleration, deceleration, steering angle, and steering rate are also bounded. If the lane state becomes stale for more than one second, the controller commands a stop.
+
+## Requirements
+
+- Ubuntu 22.04 and ROS 2 Humble, with a working `colcon` and `rosdep` installation.
+- Gazebo Classic 11 with `gazebo_ros` and `gazebo_plugins`.
+- Python 3, OpenCV, NumPy, `rqt_image_view`, and optionally RViz 2.
+- Gazebo Classic models named `suv`, `pine_tree`, and `oak_tree` in `~/.gazebo/models`. These standard external models are referenced by the car and scenery but are **not bundled** here. The project-specific `lane_car` and `race_track` models are bundled.
+
+Install ROS 2 Humble and Gazebo integration for Ubuntu 22.04 before building the workspace. The two `package.xml` files declare the ROS and Python package dependencies; `rosdep` installs missing declared dependencies. Gazebo Classic 11 reached end of life in January 2025, so availability of its packages can vary by installation source.
+
+## Build and run
 
 ```bash
 git clone https://github.com/MohammedBajhaw/vision-lane-keeping-sim.git lane_ws
@@ -35,147 +92,68 @@ source install/setup.bash
 ros2 launch lane_keeping_sim sim.launch.py
 ```
 
-The car mesh and scenery reference the standard Gazebo Classic models named `suv`, `pine_tree`, and `oak_tree`. Put these models in `~/.gazebo/models` if they are not already available. They are external assets and are not included in this repository. The project-specific track mesh and textures **are** included.
-
-Gazebo Classic 11 reached end of life in January 2025. This repository preserves the tested Ubuntu version; a native Windows simulator port is planned as separate work.
-
-## Repository contents
-
-| Path | Purpose |
-| --- | --- |
-| `src/lane_keeping_sim/lane_keeping_sim/` | Vision, lane memory, controller, evaluator, and dashboard nodes |
-| `src/lane_keeping_sim/models/` | Ackermann car and generated track models |
-| `src/lane_keeping_sim/worlds/` | Gazebo world |
-| `src/lane_keeping_sim/config/` | Parameters and track centerline |
-| `src/lane_keeping_interfaces/msg/` | `LaneState` ROS message |
-| `demo/` | Recorded dashboard image, track map, and lap video |
-
-The measured results and all ROS topics are documented below in Arabic.
-
-## الشرح بالعربية
-
-### محاكاة سيارة ذاتية القيادة تتبع المسار بالرؤية الحاسوبية
-
-**ROS 2 Humble + Gazebo 11 + OpenCV**
-
-سيارة SUV بنظام توجيه Ackermann تسير على مضمار بطول 400 م فيه منعطفات على شكل S.
-الكاميرا الأمامية هي الحسّاس الوحيد الذي يقود السيارة. تُعالَج صورتها خطوة بخطوة لاكتشاف خطوط المسار،
-ثم يحسب متحكم Pure Pursuit زاوية المقود والسرعة. هناك عقدة مستقلة تقيس دقة القيادة مقارنة بالموقع الحقيقي،
-ولا يرى نظام القيادة هذا الموقع إطلاقاً.
-
-## النتائج المقاسة
-
-من تجربة لفتين متتاليتين بالإعدادات الافتراضية:
-
-| المقياس | القيمة |
-|---|---|
-| متوسط الانحراف عن منتصف المسار (RMS) | 0.06 م |
-| أقصى انحراف | 0.22 م |
-| خطأ الرؤية على بعد 10 م (RMS) | 0.066 م |
-| خطأ تقدير إزاحة السيارة (RMS) | 0.09 م |
-| زمن اللفة | 49 ث (متوسط 30 كم/س) |
-| مرات الخروج من المسار | 0 |
-| زمن معالجة الصورة | 3–5 ms لكل إطار |
-
-## التشغيل
+The default launch opens Gazebo and the live dashboard. Additional launch options:
 
 ```bash
-cd lane_ws
-source /opt/ros/humble/setup.bash
-rosdep install --from-paths src --ignore-src -r -y
-colcon build --symlink-install
-source install/setup.bash
-
-ros2 launch lane_keeping_sim sim.launch.py                    # Gazebo + لوحة العرض
-ros2 launch lane_keeping_sim sim.launch.py rviz:=true         # مع RViz
-ros2 launch lane_keeping_sim sim.launch.py max_speed:=12.0    # سرعة قصوى أعلى (م/ث)
-ros2 launch lane_keeping_sim sim.launch.py gui:=false         # بدون واجهة Gazebo
+ros2 launch lane_keeping_sim sim.launch.py rviz:=true
+ros2 launch lane_keeping_sim sim.launch.py gui:=false
+ros2 launch lane_keeping_sim sim.launch.py hud:=false
+ros2 launch lane_keeping_sim sim.launch.py max_speed:=12.0
 ```
 
-بعد أي تجربة يمكنك رسم نتائجها كصورة، وهي مفيدة للتقرير:
+Run `source install/setup.bash` in each new terminal before using the packages. The parameters in [`config/params.yaml`](src/lane_keeping_sim/config/params.yaml) control camera geometry, lane segmentation, smoothing, controller limits, and evaluation thresholds. Some controller settings can be adjusted while the simulation runs:
 
 ```bash
-python3 src/lane_keeping_sim/tools/plot_run.py      # يرسم آخر سجل في ~/.ros/lane_keeping_logs
-```
-
-## مسار المعالجة
-
-```
-كاميرا 640x480 @30Hz
-   │
-   ▼
-lane_detector ─────────────────────────────────────────────────────┐
- 1. IPM: تحويل الصورة إلى منظر علوي بالأمتار (0.05 م/بكسل)          │
-    باستخدام موضع الكاميرا المعروف وفرضية أن الأرض مستوية            │
- 2. تقطيع ألوان HLS: الأصفر حسب Hue/Saturation،                    │
-    والأبيض عبر Top-hat أفقي على الإضاءة (يقاوم ظلال الأشجار)        │
- 3. نوافذ منزلقة لكل خط، تبدأ من الإطار السابق أو من histogram       │
- 4. نموذج مسار متوازٍ: الخطان يشتركان في الانحناء والاتجاه           │
-    y = a·x² + b·x + c_left / c_right                              │
- 5. تحقق من عرض المسار وبوابة رفض للقفزات وتنعيم زمني                │
- 6. ذاكرة المسار: نقاط المنتصف القريبة تُحفظ بإحداثيات odom،          │
-    ومنها تُقرأ إزاحة السيارة عندما تمر فوقها                         │
-   │ /lane/state (LaneState)                                       │
-   ▼                                                               │
-lane_controller                                                    │
-  Pure Pursuit بمسافة نظر = 1.1 ث × السرعة (8 إلى 18 م)              │
-  السرعة محدودة بتسارع جانبي 2.2 م/ث² وتنخفض مع انخفاض الثقة         │
-  يتوقف تلقائياً إذا فُقد المسار لأكثر من ثانية                       │
-   │ /cmd_vel                                                      │
-   ▼                                                               │
-Gazebo (ackermann plugin)                                          │
-                                                                   │
-lane_evaluator ← /ground_truth/odom   (للقياس فقط)                  │
-lane_hud       ← كل ما سبق → /hud/image ◄──────────────────────────┘
-```
-
-## الحزم والملفات
-
-| المسار | المحتوى |
-|---|---|
-| `lane_keeping_interfaces/msg/LaneState.msg` | رسالة حالة المسار |
-| `lane_keeping_sim/lane_pipeline.py` | خوارزمية الاكتشاف كاملة، مستقلة عن ROS وقابلة للاختبار على صور |
-| `lane_keeping_sim/camera_model.py` | نموذج الكاميرا و IPM |
-| `lane_keeping_sim/lane_memory.py` | ذاكرة المسار لتقدير الإزاحة |
-| `lane_keeping_sim/lane_detector.py` | عقدة الاكتشاف |
-| `lane_keeping_sim/controller.py` | عقدة التحكم |
-| `lane_keeping_sim/evaluator.py` | عقدة التقييم، تكتب CSV لكل تجربة |
-| `lane_keeping_sim/hud.py` | لوحة العرض |
-| `config/params.yaml` | كل المعاملات القابلة للضبط |
-| `models/lane_car` | السيارة: Ackermann، كاميرا، odometry، ground truth |
-| `tools/generate_track.py` | يولّد المضمار وصورته والعالم من جديد |
-
-## المواضيع (Topics)
-
-| Topic | النوع | الوصف |
-|---|---|---|
-| `/front_camera/image_raw` | Image | صورة الكاميرا |
-| `/lane/state` | LaneState | الإزاحة والاتجاه والانحناء والثقة ومعادلة المنتصف |
-| `/lane/overlay`, `/lane/birdseye` | Image | صور التصحيح |
-| `/lane/center_path` | Path | منتصف المسار المكتشف (base_link) |
-| `/controller/target` | PointStamped | نقطة النظر الأمامية |
-| `/cmd_vel` | Twist | `linear.x` السرعة، `angular.z` زاوية العجلات |
-| `/eval/cross_track_error` | Float32 | الانحراف الحقيقي |
-| `/eval/summary` | String (JSON) | إحصاءات اللفات |
-| `/hud/image` | Image | لوحة العرض |
-
-## الضبط أثناء التشغيل
-
-```bash
-ros2 param set /lane_controller max_speed 12.0
-ros2 param set /lane_controller max_lateral_accel 3.0
 ros2 param set /lane_controller lookahead_time 1.3
+ros2 param set /lane_controller max_lateral_accel 3.0
+ros2 param set /lane_controller max_speed 12.0
 ```
 
-## تجارب مقترحة لمشروع تخرج
+The evaluator saves a CSV file under `~/.ros/lane_keeping_logs/` for each run. To plot the newest log:
 
-- رفع السرعة إلى `max_speed:=14` و `max_lateral_accel:=3.5`، وملاحظة متى يبدأ التمايل.
-- تغيير `lookahead_time` بين 0.6 و 1.6، ورسم RMS مقابل مسافة النظر.
-- زيادة ضوضاء الكاميرا (`<stddev>` في `models/lane_car/model.sdf`) أو تغيير اتجاه الشمس في `tools/generate_track.py`.
-- مضمار جديد: غيّر `HARMONICS` (شكل المضمار) أو `--seed` (توزيع الأشجار وملمس الأرض) في `generate_track.py`، ثم أعد البناء.
-- استبدال الاكتشاف الكلاسيكي بشبكة عصبية (مثلاً LaneNet أو UFLD)، مع الإبقاء على رسالة `LaneState` نفسها، ثم مقارنة النتائج عبر `evaluator`.
+```bash
+python3 src/lane_keeping_sim/tools/plot_run.py
+```
 
-## ملاحظات
+If Gazebo cannot resolve `model://suv`, `model://pine_tree`, or `model://oak_tree`, obtain those Gazebo Classic models and place them in `~/.gazebo/models`. If a new simulation cannot start because an old Gazebo server is still running, stop the previous server process before relaunching.
 
-- السيارة تستخدم مجسّم `suv` الموجود في `~/.gazebo/models`. على جهاز آخر يُنزَّل من مكتبة نماذج Gazebo.
-- إذا ظهرت رسالة `gzserver ... exit code 255` فهذا يعني أن نسخة سابقة من Gazebo ما زالت تعمل. أغلقها بالأمر: `pkill -f gzserver`.
+## ROS topics
+
+| Topic | Type | Purpose |
+| --- | --- | --- |
+| `/front_camera/image_raw` | `sensor_msgs/Image` | Front camera input |
+| `/front_camera/camera_info` | `sensor_msgs/CameraInfo` | Camera intrinsics |
+| `/odom` | `nav_msgs/Odometry` | Vehicle odometry for lane memory and controller speed |
+| `/lane/state` | `lane_keeping_interfaces/LaneState` | Lane fit, offset, curvature, confidence, and detection state |
+| `/lane/center_path` | `nav_msgs/Path` | Detected centerline for RViz |
+| `/lane/overlay` | `sensor_msgs/Image` | Camera image with detected lane |
+| `/lane/birdseye` | `sensor_msgs/Image` | Top-down debug image and search windows |
+| `/controller/target` | `geometry_msgs/PointStamped` | Pure Pursuit look-ahead point |
+| `/cmd_vel` | `geometry_msgs/Twist` | Target speed and steering angle |
+| `/ground_truth/odom` | `nav_msgs/Odometry` | Evaluation only; never an input to driving |
+| `/eval/cross_track_error` | `std_msgs/Float32` | Ground-truth lateral error |
+| `/eval/summary` | `std_msgs/String` | JSON lap statistics |
+| `/hud/image` | `sensor_msgs/Image` | Composed live dashboard |
+
+## Repository map
+
+| Path | Contents |
+| --- | --- |
+| `src/lane_keeping_interfaces/msg/LaneState.msg` | Custom lane-state message |
+| `src/lane_keeping_sim/lane_keeping_sim/` | Detector, vision pipeline, memory, controller, evaluator, and HUD |
+| `src/lane_keeping_sim/config/` | Camera and control parameters, track data, and centerline CSV |
+| `src/lane_keeping_sim/models/` | Ackermann vehicle and project track models |
+| `src/lane_keeping_sim/worlds/` | Gazebo world |
+| `src/lane_keeping_sim/launch/` | Launch configuration |
+| `src/lane_keeping_sim/tools/` | Track generator and result plotter |
+| `demo/` | GIF preview, dashboard still, track map, and recorded video |
+
+## Development notes
+
+- This repository preserves the **Ubuntu/Gazebo Classic** implementation. A native Windows simulator version will be a later port and will require simulator-specific vehicle, camera, and control adapters plus fresh calibration and performance measurements.
+- The evaluated vehicle uses one forward camera for perception. Ground truth is isolated in the evaluator so accuracy can be measured without leaking it into the control loop.
+- Changing the generated track, camera pose, lane colors, vehicle geometry, or simulator can affect results. Repeat the evaluation before comparing runs.
+
+## License
+
+The project source code is released under the [MIT License](LICENSE). The referenced Gazebo Classic scenery and SUV models are external assets and retain their own licenses.
